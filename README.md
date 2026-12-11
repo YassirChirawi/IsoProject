@@ -48,3 +48,12 @@ utiliser « Exporter JSON » ou « Copier le lien de partage » (projet compress
 | `src/engine/` | Programme des locaux, agencement (linéaire / en U), graphe des portes, flux, croisements, check-list — fonctions pures |
 | `src/store/` | Persistance, version de schéma et migration, import / export, lien de partage |
 | `src/components/` | Assistant, panneaux, plan 2D, vue 3D, tableaux, rapport imprimable |
+
+## Limites connues
+
+- Bâtiment rectangulaire, un seul niveau (pas de bâtiment en L, polygonal ni de mezzanine).
+- Portes simplifiées : une porte est placée là où une règle l'autorise, au milieu du mur commun.
+- Le plan en U consomme plus de circulations que le plan linéaire : sur un bâtiment serré, il peut être refusé (état d'impossibilité) là où le plan linéaire tient.
+- Les proportions visées des locaux (largeur ≥ 2,4 m, élancement ≤ 3) ne sont pas toujours atteintes : les écarts sont signalés au point 28 de la check-list.
+- Stockage local au navigateur, pas de travail à plusieurs.
+- La capture PNG de la vue 3D n'inclut pas les étiquettes (calque HTML).

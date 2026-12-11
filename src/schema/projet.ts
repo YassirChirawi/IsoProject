@@ -4,7 +4,7 @@ import { z } from 'zod';
 // Messages de validation en français
 z.config(z.locales.fr());
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const FacadeIdS = z.enum(['nord', 'sud', 'est', 'ouest']);
 export const UsageS = z.enum(['reception', 'expedition', 'entreePersonnel', 'sortieDechets', 'maintenance']);
@@ -24,6 +24,7 @@ export const MachineS = z.object({
   id: z.string().min(1),
   nom: z.string().min(1, 'nom de machine vide'),
   surface: num(0),
+  quantite: z.number().int().min(1).default(1),
   hauteur: num(0),
   local: RoleLocalS,
 });
@@ -101,7 +102,7 @@ export const LocalAjouteS = z.object({
   id: z.string().min(1),
   nom: z.string().min(1),
   bande: z.enum(['amont', 'interface', 'production', 'aval']),
-  zone: z.enum(['blanche', 'seche', 'grise']),
+  zone: z.enum(['blanche', 'seche', 'grise', 'interface']),
   surface: num(1),
 });
 

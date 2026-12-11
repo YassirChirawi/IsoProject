@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { T } from './config/textes';
 import { projetDemo, projetVierge } from './demo/demo';
-import { genererPlan } from './engine';
+import { checklist, genererPlan } from './engine';
+import { resumeConformite } from './engine/checklist';
 import type { Projet } from './schema/projet';
 import { lienDePartage, lireFragment } from './store/partage';
 import { charger, dupliquer, exporterProjetJSON, importerProjetJSON, nouvelId, sauver, SEUIL_ALERTE, type Donnees } from './store/projets';
@@ -10,6 +11,7 @@ import { Footer, Header } from './components/Header';
 import LibraryEditor, { telecharger } from './components/LibraryEditor';
 import ProjectList from './components/ProjectList';
 import Wizard from './components/Wizard';
+import { FicheSection } from './components/Sections';
 import { Bouton } from './components/ui';
 
 type Vue = 'projets' | 'assistant' | 'editeur' | 'bibliotheque';
@@ -20,6 +22,21 @@ export default function App() {
   const [vue, setVue] = useState<Vue>(init.donnees.courant ? 'editeur' : 'projets');
   const [messages, setMessages] = useState<{ t: 'info' | 'erreur'; m: string }[]>(init.avertissements.map((m) => ({ t: 'erreur' as const, m })));
   const [stockage, setStockage] = useState<{ ratio: number; erreur?: string }>({ ratio: 0 });
+  const [pdfEnCours, setPdfEnCours] = useState(false);
+  const [impression, setImpression] = useState(false);
+  const [ficheOuverte, setFicheOuverte] = useState(false);
+
+  // Impression : le rapport n'est construit que le temps de l'impression.
+  useEffect(() => {
+    const fin = () => setImpression(false);
+    window.addEventListener('afterprint', fin);
+    return () => window.removeEventListener('afterprint', fin);
+  }, []);
+  useEffect(() => {
+    if (!impression) return;
+    const t = setTimeout(() => window.print(), 250);
+    return () => clearTimeout(t);
+  }, [impression]);
 
   const notifier = (m: string, t: 'info' | 'erreur' = 'info') => setMessages((x) => [...x.slice(-3), { t, m }]);
 
@@ -44,6 +61,7 @@ export default function App() {
 
   const projet = donnees.projets.find((p) => p.id === donnees.courant);
   const plan = useMemo(() => (projet ? genererPlan(projet) : null), [projet]);
+  const conformite = useMemo(() => (plan && projet && plan.mode !== 'vide' ? resumeConformite(checklist(plan), projet) : undefined), [plan, projet]);
 
   const majProjet = (p: Projet) =>
     setDonnees((d) => ({ ...d, projets: d.projets.map((x) => (x.id === p.id ? { ...p, majLe: new Date().toISOString() } : x)) }));
@@ -58,7 +76,29 @@ export default function App() {
     ajouter(p);
     notifier(T.projets.importOk(p.nom));
   };
-  const exporter = (p: Projet) => telecharger(`${p.nom.replace(/[^\p{L}\p{N}]+/gu, '-').toLowerCase()}.json`, exporterProjetJSON(p));
+  const exporter = (p: Projet) => {
+    try {
+      const nom = `${p.nom.replace(/[^\p{L}\p{N}]+/gu, '-').toLowerCase()}.json`;
+      const contenu = exporterProjetJSON(p);
+      telecharger(nom, contenu);
+      notifier(`Projet exporté : ${nom} (${Math.max(1, Math.round(contenu.length / 1024))} Ko).`);
+    } catch (e) {
+      notifier(`Échec de l’export JSON : ${(e as Error).message}`, 'erreur');
+    }
+  };
+  const genererPdf = async () => {
+    if (!plan || pdfEnCours) return;
+    setPdfEnCours(true);
+    try {
+      const { genererRapportPdf } = await import('./export/pdf');
+      const r = await genererRapportPdf(plan);
+      notifier(`Rapport PDF téléchargé : ${r.nom} (${r.pages} pages, ${Math.round(r.octets / 1024)} Ko).`);
+    } catch (e) {
+      notifier(`Échec de la génération du rapport PDF : ${(e as Error).message}. Utilisez « Imprimer » puis « Enregistrer au format PDF » en secours.`, 'erreur');
+    } finally {
+      setPdfEnCours(false);
+    }
+  };
   const partager = async (p: Projet) => {
     const url = lienDePartage(p, window.location.href);
     try { await navigator.clipboard.writeText(url); notifier(T.nav.lienCopie); }
@@ -74,7 +114,10 @@ export default function App() {
       <Bouton variante={vue === 'bibliotheque' ? 'primaire' : 'secondaire'} onClick={() => setVue('bibliotheque')}>{T.nav.bibliotheque}</Bouton>
       {projet && vue === 'editeur' && (
         <>
-          <Bouton onClick={() => window.print()}>{T.nav.imprimer}</Bouton>
+          <Bouton variante="primaire" onClick={genererPdf} disabled={pdfEnCours} title="Télécharger le rapport PDF">
+            {pdfEnCours ? <><span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-white/40 border-t-white" aria-hidden /> Génération du PDF…</> : T.nav.imprimer}
+          </Bouton>
+          <Bouton onClick={() => setImpression(true)} title="Imprimer ou enregistrer au format PDF depuis le navigateur">Imprimer</Bouton>
           <Bouton onClick={() => exporter(projet)}>{T.nav.exporter}</Bouton>
           <Bouton onClick={() => partager(projet)}>{T.nav.partager}</Bouton>
         </>
@@ -84,7 +127,15 @@ export default function App() {
 
   return (
     <div className="min-h-screen pb-8" style={{ '--accent': accent } as CSSProperties}>
-      <Header projet={vue === 'projets' || vue === 'bibliotheque' ? undefined : projet} nav={nav} />
+      <Header projet={vue === 'projets' || vue === 'bibliotheque' ? undefined : projet} nav={nav} conformite={conformite} onFiche={projet ? () => setFicheOuverte(true) : undefined} />
+      {ficheOuverte && projet && (
+        <div className="no-print fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4" role="dialog" aria-label="Fiche projet" onClick={() => setFicheOuverte(false)}>
+          <div className="w-full max-w-2xl rounded-lg bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b px-4 py-2"><h2 className="font-semibold">Fiche projet</h2><Bouton variante="primaire" onClick={() => setFicheOuverte(false)}>Fermer</Bouton></div>
+            <div className="p-4"><FicheSection projet={projet} set={majProjet} /></div>
+          </div>
+        </div>
+      )}
       {(messages.length > 0 || stockage.ratio > SEUIL_ALERTE || stockage.erreur) && (
         <div className="no-print space-y-1 px-3 pt-2">
           {stockage.erreur && <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-1.5 text-xs text-red-800">{stockage.erreur}</p>}
@@ -116,7 +167,7 @@ export default function App() {
       )}
       {vue === 'assistant' && projet && <Wizard projet={projet} set={majProjet} bib={donnees.bibliotheque} onTerminer={() => setVue('editeur')} />}
       {vue === 'bibliotheque' && <LibraryEditor bib={donnees.bibliotheque} set={(b) => setDonnees((d) => ({ ...d, bibliotheque: b }))} />}
-      {vue === 'editeur' && projet && plan && <Editeur projet={projet} plan={plan} set={majProjet} bib={donnees.bibliotheque} />}
+      {vue === 'editeur' && projet && plan && <Editeur projet={projet} plan={plan} set={majProjet} bib={donnees.bibliotheque} impression={impression} notifier={notifier} />}
       <Footer />
     </div>
   );

@@ -167,6 +167,12 @@ function placerInterface(
     p0 = Math.max(0.5, Math.min(z1.y1 - CONTACT, H - dReq));
     p1 = H;
   }
+  // Cas dégénéré (bâtiment trop petit) : répartition proportionnelle, aucun local ne disparaît.
+  const r1 = req(sas1), r2 = req(sas2);
+  if (p0 < r1 * 0.5 || H - p1 < r2 * 0.5 || p1 - p0 < dReq * 0.5) {
+    const k = H / Math.max(1e-6, r1 + dReq + r2);
+    p0 = r1 * k; p1 = p0 + dReq * k;
+  }
   out.push({ def: pesee, rect: { x: 0, y: p0, w, h: p1 - p0 } });
   segment(sas1, 0, p0);
   if (z2) segment(sas2, p1, H);

@@ -6,10 +6,29 @@ import { checklist } from './checklist';
 import { detecterCroisements } from './croisements';
 import { construireTrajets, graphe } from './flux';
 import { construirePortes } from './portes';
+import { evaluerFaisabilite } from './faisabilite';
 import { genererProgramme } from './programme';
 import type { Plan } from './types';
 
-export function genererPlan(projet: Projet): Plan {
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Forme canonique des entrées : l'ordre des listes saisies (lignes ajoutées,
+ * retirées puis rajoutées, machines…) ne doit jamais changer le plan. Le moteur
+ * n'utilise aucun tirage aléatoire : aucune graine n'est nécessaire.
+ */
+export function canoniser(p: Projet): Projet {
+  const machines = <T extends { machines: { id: string }[] }>(x: T): T => ({ ...x, machines: [...x.machines].sort((a, b) => cmp(a.id, b.id)) });
+  return {
+    ...p,
+    lignes: [...p.lignes].map(machines).sort((a, b) => cmp(a.zone, b.zone) || cmp(a.typeId, b.typeId) || cmp(a.id, b.id)),
+    activites: [...p.activites].map(machines).sort((a, b) => cmp(a.typeId, b.typeId) || cmp(a.id, b.id)),
+    locauxAjoutes: [...p.locauxAjoutes].sort((a, b) => cmp(a.id, b.id)),
+  };
+}
+
+export function genererPlan(entree: Projet): Plan {
+  const projet = canoniser(entree);
   const L = projet.batiment.longueur, W = projet.batiment.largeur, surface = L * W;
   const prog = genererProgramme(projet);
   const reserveRequise = projet.hypotheses.reserveCirculation * surface;
@@ -21,7 +40,7 @@ export function genererPlan(projet: Projet): Plan {
     depassement: deficit > 0.01, supprimes: prog.supprimes,
   };
   if (!prog.locaux.length) {
-    return { ...base, mode: 'vide', locaux: [], couloirs: [], portes: [], acces: [], trajets: [], croisements: [], partagesTemporels: [], circulationAllouee: 0, alertes: [{ code: 'programme', message: 'Aucune ligne de production active.' }] };
+    return { ...base, mode: 'vide', locaux: [], couloirs: [], portes: [], acces: [], trajets: [], croisements: [], partagesTemporels: [], circulationAllouee: 0, alertes: [{ code: 'programme', message: 'Aucune ligne de production active.' }], faisabilite: { possible: true, contraintes: [], leviers: [], surfaceMinimale: 0 } };
   }
   const construire = (variante: VarianteU): Plan => {
     const geo = agencer(projet, prog.locaux, prog.zonesActives, variante);
@@ -29,7 +48,7 @@ export function genererPlan(projet: Projet): Plan {
     const g = graphe(noeuds, portes);
     const trajets = construireTrajets(g, geo.locaux, prog.zonesActives);
     const tous = detecterCroisements(trajets, geo.locaux, geo.couloirs, (a, b) => compat(a, b, MATRICE));
-    return {
+    const pl = {
       ...base,
       mode: geo.mode,
       locaux: geo.locaux,
@@ -42,6 +61,7 @@ export function genererPlan(projet: Projet): Plan {
       circulationAllouee: geo.couloirs.reduce((s, c) => s + c.alloue, 0),
       alertes: geo.alertes,
     };
+    return { ...pl, faisabilite: evaluerFaisabilite(pl) };
   };
   const p1 = construire('rangee');
   if (p1.mode !== 'U') return p1;

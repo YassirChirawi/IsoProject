@@ -116,7 +116,8 @@ export function BatimentSection({ projet: p, set }: SectionProps) {
   const mode = OPPOSEE[b.facadeReception] === b.facadeExpedition ? 'linéaire' : 'en U';
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-2 text-xs text-stone-600">Forme : rectangle (version 1) <Statut projet={p} cle="batiment.dimensions" onChange={set} /></div>
+      <div className="flex items-center gap-2 text-xs text-stone-600">Dimensions <Statut projet={p} cle="batiment.dimensions" onChange={set} /></div>
+      <p className="rounded-md border border-sky-200 bg-sky-50 px-2 py-1 text-[11px] text-sky-900"><b>Limite actuelle :</b> bâtiment rectangulaire sur un seul niveau. Les bâtiments en L, polygonaux ou à mezzanine ne sont pas encore pris en charge.</p>
       <div className="grid grid-cols-2 gap-2">
         <NumField label="Longueur (Ouest → Est)" suffix="m" value={b.longueur} onChange={(v) => setB({ longueur: v })} />
         <NumField label="Largeur (Sud → Nord)" suffix="m" value={b.largeur} onChange={(v) => setB({ largeur: v })} />
@@ -166,7 +167,7 @@ export function PersonnelSection({ projet: p, set }: SectionProps) {
   const setE = (patch: Partial<Projet['personnel']>) => set({ ...p, personnel: { ...e, ...patch } });
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-2"><Statut projet={p} cle="personnel" onChange={set} /></div>
+      <div className="flex items-center gap-2 text-xs text-stone-500">Ensemble du personnel <Statut projet={p} cle="personnel" enfants={['personnel.repartition', 'personnel.postesAdmin']} onChange={set} /></div>
       <div className="grid grid-cols-2 gap-2">
         <NumField label="Effectif total" step={1} value={e.effectif} onChange={(v) => setE({ effectif: v })} />
         <NumField label="Équipe la plus nombreuse" step={1} value={e.equipeMax} onChange={(v) => setE({ equipeMax: v })} />
@@ -224,7 +225,7 @@ export function LignesSection({ projet: p, set, bib }: SectionProps) {
             set({ ...p, lignes: [...p.lignes, {
               id, typeId: id, active: true, nom: nom.trim(), description: '', zone, risque: zone === 'blanche' ? 'eleve' : 'faible', particularites: [],
               locaux: [{ role: 'fabrication', nom: `Fabrication ${nom.trim()}` }, { role: 'condPrimaire', nom: 'Conditionnement primaire' }],
-              machines: [{ id: nouvelId('m'), nom: 'Cuve', surface: 2, hauteur: 1.8, local: 'fabrication' }],
+              machines: [{ id: nouvelId('m'), nom: 'Cuve', surface: 2, quantite: 1, hauteur: 1.8, local: 'fabrication' }],
             }] });
             setNom('');
           }}>Ajouter</Bouton>
@@ -299,12 +300,13 @@ export function TableMachines({ machines, roles, onChange }: { machines: Machine
   return (
     <div>
       <table className="w-full text-xs">
-        <thead><tr className="text-stone-500"><th className="text-left font-medium">Machine</th><th className="w-14 font-medium">m²</th><th className="w-14 font-medium">haut. m</th><th className="font-medium">Local</th><th className="w-5" /></tr></thead>
+        <thead><tr className="text-stone-500"><th className="text-left font-medium">Machine</th><th className="w-14 font-medium">m² / u.</th><th className="w-11 font-medium">Qté</th><th className="w-14 font-medium">haut. m</th><th className="font-medium">Local</th><th className="w-5" /></tr></thead>
         <tbody>
           {machines.map((m) => (
             <tr key={m.id}>
               <td className="py-0.5 pr-1"><input className="w-full rounded border border-stone-200 px-1.5 py-1" value={m.nom} aria-label="Nom" onChange={(e) => maj(m.id, { nom: e.target.value })} /></td>
               <td className="py-0.5 pr-1"><input type="number" step={0.5} min={0} className="w-full rounded border border-stone-200 px-1 py-1 text-right" aria-label="Encombrement m²" value={Number.isFinite(m.surface) ? m.surface : ''} onChange={(e) => maj(m.id, { surface: parseFloat(e.target.value) })} /></td>
+              <td className="py-0.5 pr-1"><input type="number" step={1} min={1} className="w-full rounded border border-stone-200 px-1 py-1 text-right" aria-label="Quantité" value={m.quantite ?? 1} onChange={(e) => { const q = parseInt(e.target.value, 10); maj(m.id, { quantite: Number.isFinite(q) && q >= 1 ? q : 1 }); }} /></td>
               <td className="py-0.5 pr-1"><input type="number" step={0.1} min={0} className="w-full rounded border border-stone-200 px-1 py-1 text-right" aria-label="Hauteur" value={Number.isFinite(m.hauteur) ? m.hauteur : ''} onChange={(e) => maj(m.id, { hauteur: parseFloat(e.target.value) })} /></td>
               <td className="py-0.5 pr-1">
                 <select className="w-full rounded border border-stone-200 px-1 py-1" value={m.local} onChange={(e) => maj(m.id, { local: e.target.value as RoleLocal })}>
@@ -316,7 +318,7 @@ export function TableMachines({ machines, roles, onChange }: { machines: Machine
           ))}
         </tbody>
       </table>
-      <Bouton variante="lien" onClick={() => onChange([...machines, { id: nouvelId('m'), nom: 'Nouvelle machine', surface: 1, hauteur: 1.5, local: roles[0] ?? 'fabrication' }])}>+ Ajouter une machine</Bouton>
+      <Bouton variante="lien" onClick={() => onChange([...machines, { id: nouvelId('m'), nom: 'Nouvelle machine', surface: 1, quantite: 1, hauteur: 1.5, local: roles[0] ?? 'fabrication' }])}>+ Ajouter une machine</Bouton>
     </div>
   );
 }
@@ -327,7 +329,7 @@ export function MachinesSection({ projet: p, set }: SectionProps) {
       <div className="flex items-center gap-2 text-xs text-stone-500">Listes préremplies depuis la bibliothèque <Statut projet={p} cle="lignes.machines" onChange={set} /></div>
       {p.lignes.filter((l) => l.active).map((l) => (
         <details key={l.id} className="rounded-md border border-stone-200 px-2.5 py-1.5" open={p.lignes.filter((x) => x.active).length <= 2}>
-          <summary className="cursor-pointer text-sm font-medium">{l.nom} <span className="text-xs text-stone-500">({fmt(l.machines.reduce((s, m) => s + (m.surface || 0), 0))} m²)</span></summary>
+          <summary className="cursor-pointer text-sm font-medium">{l.nom} <span className="text-xs text-stone-500">({fmt(l.machines.reduce((s, m) => s + (m.surface || 0) * (m.quantite ?? 1), 0))} m²)</span></summary>
           <div className="mt-2 space-y-2">
             <EditeurTypeLigne ligne={l} onChange={(patch) => set({ ...p, lignes: p.lignes.map((x) => (x.id === l.id ? { ...x, ...patch } : x)) })} />
             <TableMachines machines={l.machines} roles={[...l.locaux.map((x) => x.role).filter((r) => r !== 'dangereux'), 'condSecondaire']}
@@ -459,7 +461,7 @@ export function SurchargesSection({ projet: p, set }: SectionProps) {
             {(['amont', 'interface', 'production', 'aval'] as const).map((b) => <option key={b} value={b}>{T.bandes[b]}</option>)}
           </select>
           <select className="rounded border border-stone-300 px-1 py-1" value={nouveau.zone} onChange={(e) => setNouveau({ ...nouveau, zone: e.target.value as typeof nouveau.zone })}>
-            {(['grise', 'blanche', 'seche'] as const).map((z) => <option key={z} value={z}>{T.zones[z]}</option>)}
+            {(['grise', 'interface', 'blanche', 'seche'] as const).map((z) => <option key={z} value={z}>{T.zones[z]}</option>)}
           </select>
           <input type="number" className="rounded border border-stone-300 px-2 py-1" value={nouveau.surface} onChange={(e) => setNouveau({ ...nouveau, surface: parseFloat(e.target.value) })} />
           <Bouton variante="primaire" disabled={!nouveau.nom.trim() || !(nouveau.surface > 0)}

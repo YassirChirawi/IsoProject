@@ -12,7 +12,7 @@ import {
 } from './Sections';
 import { Onglets } from './ui';
 
-export default function Editeur({ projet, plan, set, bib }: { projet: Projet; plan: Plan; set: (p: Projet) => void; bib: Bibliotheque }) {
+export default function Editeur({ projet, plan, set, bib, impression, notifier }: { projet: Projet; plan: Plan; set: (p: Projet) => void; bib: Bibliotheque; impression: boolean; notifier: (m: string, t?: 'info' | 'erreur') => void }) {
   const [selection, setSelection] = useState<string | null>(null);
   const [onglet, setOnglet] = useState<OngletDetail>('local');
   const [mobile, setMobile] = useState<'entrees' | 'details'>('details');
@@ -46,7 +46,7 @@ export default function Editeur({ projet, plan, set, bib }: { projet: Projet; pl
       <div className="no-print lg:grid lg:h-[calc(100vh-88px)] lg:grid-cols-[330px_minmax(0,1fr)_390px] lg:gap-3 lg:p-3">
         <aside className="hidden overflow-y-auto pr-1 lg:block">{entrees}</aside>
         <main className="sticky top-0 z-20 h-[46vh] border-b border-stone-200 bg-white lg:static lg:h-auto lg:rounded-lg lg:border lg:shadow-sm">
-          <PlanView plan={plan} selection={selection} onSelect={choisir} />
+          <PlanView plan={plan} selection={selection} onSelect={choisir} notifier={notifier} />
         </main>
         <aside className="hidden overflow-y-auto lg:block">{details}</aside>
         <div className="p-2 lg:hidden">
@@ -54,7 +54,7 @@ export default function Editeur({ projet, plan, set, bib }: { projet: Projet; pl
           <div className="pt-2">{mobile === 'entrees' ? entrees : details}</div>
         </div>
       </div>
-      <Report plan={plan} />
+      {impression && <Report plan={plan} />}
     </>
   );
 }

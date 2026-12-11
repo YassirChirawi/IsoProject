@@ -3,7 +3,7 @@ import { T } from '../config/textes';
 import type { Projet } from '../schema/projet';
 import { dateFr, fmt, nbHypotheses } from './ui';
 
-export function Header({ projet, nav }: { projet?: Projet; nav: ReactNode }) {
+export function Header({ projet, nav, conformite, onFiche }: { projet?: Projet; nav: ReactNode; conformite?: { etat: 'conforme' | 'reserve' | 'aCorriger'; libelle: string }; onFiche?: () => void }) {
   const n = projet ? nbHypotheses(projet) : 0;
   return (
     <header className="no-print border-b-4 border-[var(--accent)] bg-white">
@@ -19,14 +19,22 @@ export function Header({ projet, nav }: { projet?: Projet; nav: ReactNode }) {
         </div>
         {projet && (
           <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-[11px]">
-            <div><dt className="text-stone-500">Client</dt><dd className="font-semibold">{[projet.fiche.client.representant, projet.fiche.client.fonction].filter(Boolean).join(', ') || projet.fiche.client.societe || '—'}</dd></div>
-            <div><dt className="text-stone-500">Site</dt><dd className="font-semibold">{[projet.fiche.site.ville, projet.fiche.site.pays].filter(Boolean).join(', ') || '—'}</dd></div>
+            <div><dt className="text-stone-500">Client</dt><dd className="font-semibold">{projet.fiche.client.societe || '—'}<span className="block font-normal text-stone-600">{[projet.fiche.client.representant, projet.fiche.client.fonction].filter(Boolean).join(', ')}</span></dd></div>
+            <div><dt className="text-stone-500">Site</dt><dd className="font-semibold">{[projet.fiche.site.ville, projet.fiche.site.pays].filter(Boolean).join(', ') || '—'}<span className="block font-normal text-stone-600">{projet.fiche.site.adresse || <i className="text-amber-700">adresse à compléter</i>}</span></dd></div>
+            <div><dt className="text-stone-500">Interlocutrice</dt><dd className="font-semibold">{projet.fiche.consultant.nom || '—'}<span className="block font-normal text-stone-600">{projet.fiche.consultant.fonction}</span></dd></div>
             <div><dt className="text-stone-500">Surface</dt><dd className="font-semibold">{fmt(projet.batiment.longueur * projet.batiment.largeur)} m²</dd></div>
             <div><dt className="text-stone-500">Démarrage visé</dt><dd className="font-semibold">{dateFr(projet.fiche.dateDemarrage)}</dd></div>
             <div>
               <dt className="text-stone-500">Hypothèses</dt>
               <dd><span className={`rounded-full px-2 py-px text-[11px] font-bold ${n ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-800'}`}>{T.hypothesesOuvertes(n)}</span></dd>
             </div>
+            {onFiche && <div className="self-center"><button onClick={onFiche} className="rounded-md border border-stone-300 px-2 py-1 text-[11px] font-medium text-stone-700 hover:bg-stone-50" title="Modifier la société cliente, l’adresse, l’interlocutrice…">✎ Fiche projet</button></div>}
+            {conformite && (
+              <div>
+                <dt className="text-stone-500">Conformité du plan</dt>
+                <dd><span data-testid="conformite" className={`rounded-full px-2 py-px text-[11px] font-bold ${conformite.etat === 'aCorriger' ? 'bg-red-100 text-red-800' : conformite.etat === 'reserve' ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-800'}`}>{conformite.libelle}</span></dd>
+              </div>
+            )}
           </dl>
         )}
         <nav className="flex flex-wrap gap-1.5">{nav}</nav>

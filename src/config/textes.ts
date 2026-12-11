@@ -85,8 +85,8 @@ export const T = {
     surfaceImposee: 'surface imposée',
   },
 
-  statut: { conforme: 'Conforme', aCorriger: 'À corriger', nonApplicable: 'Non applicable' },
-  zones: { blanche: 'Zone Blanche', seche: 'Zone Sèche', grise: 'Zone Grise' },
+  statut: { conforme: 'Conforme', aCorriger: 'À corriger', aVerifier: 'À vérifier', nonApplicable: 'Non applicable' },
+  zones: { blanche: 'Zone Blanche', seche: 'Zone Sèche', interface: 'Interface contrôlée', grise: 'Zone Grise' },
   bandes: { amont: 'Amont', interface: 'Interface', production: 'Production', aval: 'Aval' },
   usages: {
     reception: 'Réception',

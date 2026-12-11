@@ -1,0 +1,25 @@
+import { LIBELLES_BASE, LIBELLES_DIMENSIONNEMENT } from '../config/dimensionnement';
+
+export const LIBELLES_STATUTS: Record<string, string> = {
+  'batiment.dimensions': 'Dimensions et forme du bâtiment',
+  'batiment.fauxPlafond': 'Hauteur du faux plafond technique',
+  'batiment.facades': 'Façades : accessibilité et usages',
+  personnel: 'Effectif et organisation du personnel',
+  'personnel.repartition': 'Répartition hommes / femmes',
+  'personnel.postesAdmin': 'Nombre de postes administratifs',
+  stockage: 'Capacités de stockage (palettes)',
+  'lignes.machines': 'Liste des machines et encombrements',
+  reglementaire: 'Cadre réglementaire (à vérifier auprès de l’autorité)',
+  'hypotheses.coefMachines': `${LIBELLES_DIMENSIONNEMENT.coefMachines[0]} et dégagement minimal`,
+  'hypotheses.minProduction': LIBELLES_DIMENSIONNEMENT.minProduction[0],
+  'hypotheses.m2Palette': LIBELLES_DIMENSIONNEMENT.m2Palette[0],
+  'hypotheses.vestiaires': 'Ratios des vestiaires',
+  'hypotheses.sanitaires': 'Ratios des sanitaires (droit du travail local)',
+  'hypotheses.bureaux': 'Surface des bureaux',
+  'hypotheses.pause': 'Surface de la salle de pause',
+  'hypotheses.sas': 'Surfaces des sas',
+  'hypotheses.base': `Surfaces de base (${Object.values(LIBELLES_BASE).slice(0, 4).join(', ')}…)`,
+  'hypotheses.circulations': 'Réserve et largeurs de circulation',
+  'hypotheses.geometrie': 'Largeur minimale et élancement des locaux',
+  'hypotheses.pressions': 'Pressions et humidité (recommandations d’ingénierie)',
+};

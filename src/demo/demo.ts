@@ -37,7 +37,7 @@ export function projetVierge(bib: Bibliotheque = BIBLIOTHEQUE_DEFAUT, id = 'p-vi
     },
     reglementaire: reglementaireDepuisPreset('autre'),
     batiment: {
-      longueur: 20,
+      longueur: 24,
       largeur: 12,
       hauteur: 6,
       fauxPlafond: 3,
@@ -74,10 +74,10 @@ export function projetDemo(bib: Bibliotheque = BIBLIOTHEQUE_DEFAUT, id = 'p-demo
   const actives = new Set(['emulsions', 'liquides', 'savonsFroid', 'savonsChaud', 'poudres']);
   return {
     ...p,
-    nom: 'Démonstration – Laboratoire cosmétique naturel',
+    nom: 'Laboratoire de fabrication de cosmétiques naturels',
     fiche: {
       cabinet: { nom: 'Noor Execution', logo: '', couleur: '#C1272D' },
-      consultant: { nom: 'Aicha Berrada', fonction: 'Assurance Qualité' },
+      consultant: { nom: 'Aicha Berrada', fonction: 'Quality Assistance' },
       client: { societe: 'Unité de fabrication de cosmétiques naturels', representant: 'M. Amhaouch Mohammed', fonction: 'CEO' },
       site: { adresse: '', ville: 'Casablanca', pays: 'Maroc' },
       dateVisite: '2026-12-01',

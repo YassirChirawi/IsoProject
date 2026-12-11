@@ -4,7 +4,7 @@ import type { Bande, LocalDef, LocalType, Plan, Pression, Zone } from './types';
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
 const fr = (v: number) => r1(v).toLocaleString('fr-FR');
-const somme = (ms: Machine[]) => ms.reduce((s, m) => s + (Number.isFinite(m.surface) ? Math.max(0, m.surface) : 0), 0);
+const somme = (ms: Machine[]) => ms.reduce((s, m) => s + (Number.isFinite(m.surface) ? Math.max(0, m.surface) : 0) * Math.max(1, m.quantite ?? 1), 0);
 
 export const LAVE_MAINS = 'Lave-mains à commande non manuelle';
 export const NUISIBLES = 'Protection contre les nuisibles (porte rapide ou rideau, désinsectiseur)';
@@ -128,14 +128,14 @@ export function genererProgramme(p: Projet): Programme {
     `${cabinets} cabinet(s) × ${fr(H.sanitaireParCabinet)} m²`, { equipements: [LAVE_MAINS] }));
   for (const z of zonesActives) {
     const nz = z === 'blanche' ? 'Blanche' : 'Sèche';
-    out.push(def(`sasPersonnel-${z}`, `Sas personnel ${nz}`, 'sasPersonnel', 'grise', 'interface', H.sasPersonnel, 'surface de base',
+    out.push(def(`sasPersonnel-${z}`, `Sas personnel ${nz}`, 'sasPersonnel', z, 'interface', H.sasPersonnel, 'surface de base',
       { zoneDesservie: z, pression: 'intermediaire', equipements: [LAVE_MAINS, 'Banc de franchissement, tenues'] }));
-    out.push(def(`sasMatieres-${z}`, `Sas matières ${nz}`, 'sasMatieres', 'grise', 'interface', H.sasMatieres, 'surface de base',
+    out.push(def(`sasMatieres-${z}`, `Sas matières ${nz}`, 'sasMatieres', z, 'interface', H.sasMatieres, 'surface de base',
       { zoneDesservie: z, pression: 'intermediaire' }));
   }
-  out.push(def('pesee', 'Centrale de pesée', 'pesee', 'grise', 'interface', B.pesee, 'surface de base', { pression: 'depression', equipements: ['Hotte de pesée'] }));
+  out.push(def('pesee', 'Centrale de pesée', 'pesee', 'interface', 'interface', B.pesee, 'surface de base', { pression: 'depression', equipements: ['Hotte de pesée'] }));
   out.push(def('laboCQ', 'Laboratoire de contrôle qualité', 'laboCQ', 'grise', 'interface', B.laboCQ, 'surface de base'));
-  out.push(def('laverie', 'Laverie', 'laverie', 'grise', 'interface', B.laverie, 'surface de base', { equipements: ['Entrée sale et sortie propre distinctes'] }));
+  out.push(def('laverie', 'Laverie', 'laverie', 'interface', 'interface', B.laverie, 'surface de base', { equipements: ['Entrée sale et sortie propre distinctes'] }));
   out.push(def('localTechnique', 'Local technique HVAC, CTA et eau purifiée', 'localTechnique', 'grise', 'interface', B.localTechnique, 'surface de base'));
 
   // ---------- Production ----------

@@ -29,6 +29,17 @@ export function migrerProjet(brut: unknown): unknown {
     p.locauxAjoutes ??= [];
     p.schemaVersion = 1;
   }
+  if ((p.schemaVersion as number) < 2) {
+    // v1 → v2 : quantité par machine
+    const avecQte = (xs: unknown) => (Array.isArray(xs) ? xs.map((l) => ({ ...l, machines: (l.machines ?? []).map((m: Record<string, unknown>) => ({ quantite: 1, ...m })) })) : xs);
+    p.lignes = avecQte(p.lignes);
+    p.activites = avecQte(p.activites);
+    // titre et interlocutrice du projet de démonstration
+    if (p.nom === 'Démonstration – Laboratoire cosmétique naturel') p.nom = 'Laboratoire de fabrication de cosmétiques naturels';
+    const f = p.fiche as { consultant?: { nom?: string; fonction?: string } } | undefined;
+    if (f?.consultant?.nom === 'Aicha Berrada' && f.consultant.fonction === 'Assurance Qualité') f.consultant = { ...f.consultant, fonction: 'Quality Assistance' };
+    p.schemaVersion = 2;
+  }
   return p;
 }
 

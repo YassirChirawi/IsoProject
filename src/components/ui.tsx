@@ -15,9 +15,11 @@ export const dateFr = (iso: string) => {
 export const nbHypotheses = (p: Projet) => Object.values(p.statuts).filter((s) => s === 'hypothese').length;
 
 /** Badge de statut d'une donnée ; cliquable pour basculer le statut. */
-export function Statut({ projet, cle, onChange }: { projet: Projet; cle: string; onChange?: (p: Projet) => void }) {
-  const hyp = projet.statuts[cle] === 'hypothese';
-  const basculer = () => onChange?.({ ...projet, statuts: { ...projet.statuts, [cle]: hyp ? 'confirme' : 'hypothese' } });
+export function Statut({ projet, cle, enfants = [], onChange }: { projet: Projet; cle: string; enfants?: string[]; onChange?: (p: Projet) => void }) {
+  // Un groupe est « hypothèse » dès qu'un de ses éléments l'est.
+  const cles = [cle, ...enfants];
+  const hyp = cles.some((k) => projet.statuts[k] === 'hypothese');
+  const basculer = () => onChange?.({ ...projet, statuts: { ...projet.statuts, ...Object.fromEntries(cles.map((k) => [k, hyp ? 'confirme' : 'hypothese'])) } });
   return (
     <button type="button" onClick={basculer} title={T.basculerStatut} disabled={!onChange}
       className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
@@ -126,8 +128,8 @@ export function Bouton({ children, onClick, variante = 'secondaire', title, type
   );
 }
 
-export function PillStatut({ s }: { s: 'conforme' | 'aCorriger' | 'nonApplicable' }) {
-  const c = { conforme: 'bg-emerald-50 text-emerald-800 border-emerald-300', aCorriger: 'bg-red-50 text-red-800 border-red-300', nonApplicable: 'bg-stone-100 text-stone-600 border-stone-300' }[s];
+export function PillStatut({ s }: { s: 'conforme' | 'aCorriger' | 'aVerifier' | 'nonApplicable' }) {
+  const c = { conforme: 'bg-emerald-50 text-emerald-800 border-emerald-300', aCorriger: 'bg-red-50 text-red-800 border-red-300', aVerifier: 'bg-amber-50 text-amber-900 border-amber-400', nonApplicable: 'bg-stone-100 text-stone-600 border-stone-300' }[s];
   return <span className={`inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${c}`}>{T.statut[s]}</span>;
 }
 

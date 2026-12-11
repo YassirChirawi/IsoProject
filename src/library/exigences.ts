@@ -124,6 +124,12 @@ export const EXIGENCES: Exigence[] = [
     texte: 'Accès à la zone Blanche uniquement par son sas personnel et son sas matières ; angles arrondis entre sol, murs et plafond ; air traité.' },
   { id: 'cc-cp-contigu', origine: CONCEPTION, cible: { types: ['condPrimaire'] },
     texte: 'Conditionnement primaire contigu aux fabrications de sa zone pour un transfert direct du vrac.' },
+  { id: 'cc-interface', origine: CONCEPTION, cible: { zones: ['interface'] },
+    texte: 'Interface contrôlée (pesée, laverie) : niveau de propreté intermédiaire entre zone Grise et production, accès réservé au personnel en tenue de production.' },
+  { id: 'iso-interface-surfaces', origine: iso('4.5', '4.9'), cible: { zones: ['interface'] },
+    texte: 'Surfaces lisses et nettoyables, évacuations sans refoulement, pas de condensation au-dessus des matières ouvertes.' },
+  { id: 'iso-interface-tenue', origine: iso('3.5.1.3', '3.3.1.3'), cible: { zones: ['interface'] }, exploitation: true,
+    texte: 'Accès limité aux catégories de personnel autorisées, en tenue adaptée.' },
   { id: 'cc-sas-seche', origine: CONCEPTION, cible: { zones: ['seche'] },
     texte: 'Accès à la zone Sèche par ses propres sas personnel et matières.' },
   { id: 'cc-sas', origine: CONCEPTION, cible: { types: ['sasPersonnel', 'sasMatieres'] },
@@ -194,7 +200,7 @@ export function exigencesDuLocal(l: Local): Exigence[] {
 }
 
 export function exigencesDeZone(z: Zone): Exigence[] {
-  return EXIGENCES.filter((e) => e.cible.zones?.includes(z) || (z !== 'grise' && e.cible.production) || e.cible.tous);
+  return EXIGENCES.filter((e) => e.cible.zones?.includes(z) || ((z === 'blanche' || z === 'seche') && e.cible.production) || e.cible.tous);
 }
 
 const ORDRE: Origine['type'][] = ['iso', 'conception', 'client', 'ingenierie', 'securite', 'national'];

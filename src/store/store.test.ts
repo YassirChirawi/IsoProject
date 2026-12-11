@@ -84,7 +84,8 @@ describe('Persistance', () => {
     const p = projetDemo() as Record<string, unknown>;
     delete p.statuts; delete p.surcharges; delete p.locauxAjoutes; p.schemaVersion = 0;
     const m = migrerProjet(p) as Record<string, unknown>;
-    expect(m.schemaVersion).toBe(1);
+    expect(m.schemaVersion).toBe(2);
+    expect(((m.lignes as { machines: { quantite: number }[] }[])[0].machines[0]).quantite).toBe(1);
     expect(m.statuts).toEqual({});
   });
 });

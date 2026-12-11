@@ -1,41 +1,19 @@
 // Rapport imprimable (PDF via l'impression du navigateur).
 import { useMemo } from 'react';
 import { FLUX_TYPES, type FluxType } from '../config/compatibilite';
-import { LIBELLES_BASE, LIBELLES_DIMENSIONNEMENT } from '../config/dimensionnement';
 import { PIECES_FOURNIES } from '../config/pays';
 import { T } from '../config/textes';
 import { checklist } from '../engine';
 import type { Plan } from '../engine/types';
 import { exigencesDuLocal } from '../library/exigences';
 import { Checklist, ListeExigences } from './Details';
+import Impossible from './Impossible';
 import Plan2D from './Plan2D';
 import { BasculesFlux, LegendeZones } from './PlanView';
 import SurfacesTable from './SurfacesTable';
 import { dateFr, fmt } from './ui';
+import { LIBELLES_STATUTS } from './libelles';
 
-export const LIBELLES_STATUTS: Record<string, string> = {
-  'batiment.dimensions': 'Dimensions et forme du bâtiment',
-  'batiment.fauxPlafond': 'Hauteur du faux plafond technique',
-  'batiment.facades': 'Façades : accessibilité et usages',
-  personnel: 'Effectif et organisation du personnel',
-  'personnel.repartition': 'Répartition hommes / femmes',
-  'personnel.postesAdmin': 'Nombre de postes administratifs',
-  stockage: 'Capacités de stockage (palettes)',
-  'lignes.machines': 'Liste des machines et encombrements',
-  reglementaire: 'Cadre réglementaire (à vérifier auprès de l’autorité)',
-  'hypotheses.coefMachines': `${LIBELLES_DIMENSIONNEMENT.coefMachines[0]} et dégagement minimal`,
-  'hypotheses.minProduction': LIBELLES_DIMENSIONNEMENT.minProduction[0],
-  'hypotheses.m2Palette': LIBELLES_DIMENSIONNEMENT.m2Palette[0],
-  'hypotheses.vestiaires': 'Ratios des vestiaires',
-  'hypotheses.sanitaires': 'Ratios des sanitaires (droit du travail local)',
-  'hypotheses.bureaux': 'Surface des bureaux',
-  'hypotheses.pause': 'Surface de la salle de pause',
-  'hypotheses.sas': 'Surfaces des sas',
-  'hypotheses.base': `Surfaces de base (${Object.values(LIBELLES_BASE).slice(0, 4).join(', ')}…)`,
-  'hypotheses.circulations': 'Réserve et largeurs de circulation',
-  'hypotheses.geometrie': 'Largeur minimale et élancement des locaux',
-  'hypotheses.pressions': 'Pressions et humidité (recommandations d’ingénierie)',
-};
 
 const TOUS: Record<FluxType, boolean> = Object.fromEntries(FLUX_TYPES.map((t) => [t, true])) as Record<FluxType, boolean>;
 const AUCUN: Record<FluxType, boolean> = Object.fromEntries(FLUX_TYPES.map((t) => [t, false])) as Record<FluxType, boolean>;
@@ -111,10 +89,12 @@ export default function Report({ plan }: { plan: Plan }) {
         </div>
       </section>
 
+      {!plan.faisabilite.possible && <section className="print-page"><Entete plan={plan} titre="Plan impossible" /><Impossible plan={plan} /></section>}
+
       {/* Plan coté A3 */}
-      <section className="print-a3 print-page">
+      {plan.faisabilite.possible && <><section className="print-a3 print-page">
         <Entete plan={plan} titre="Plan coté" />
-        <div className="h-[245mm] w-full"><Plan2D plan={plan} selection={null} onSelect={() => {}} flux={AUCUN} interactif={false} /></div>
+        <div className="h-[245mm] w-full"><Plan2D plan={plan} selection={null} onSelect={() => {}} flux={AUCUN} interactif={false} accesToujours /></div>
         <LegendeZones />
       </section>
 
@@ -127,13 +107,13 @@ export default function Report({ plan }: { plan: Plan }) {
           {plan.croisements.length ? `${plan.croisements.length} croisement(s) de flux incompatibles signalé(s).` : 'Aucun croisement entre flux incompatibles.'}
           {plan.partagesTemporels.length ? ` ${plan.partagesTemporels.length} partage(s) de la circulation aval avec séparation dans le temps (choix de conception).` : ''}
         </p>
-      </section>
+      </section></>}
 
       {/* Surfaces */}
       <section className="print-page"><Entete plan={plan} titre="Tableau des surfaces" /><SurfacesTable plan={plan} /></section>
 
       {/* Check-list */}
-      <section className="print-page"><Entete plan={plan} titre="Check-list de conformité du plan" /><Checklist points={points} isoSeul={false} /></section>
+      <section className="print-page"><Entete plan={plan} titre="Check-list de conformité du plan" /><Checklist points={points} isoSeul={false} statuts={p.statuts} /></section>
 
       {/* Exigences par local */}
       <section className="print-page">

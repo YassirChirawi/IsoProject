@@ -2,26 +2,22 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { COULEURS_FLUX, FLUX_SALES, FLUX_TYPES, type FluxType } from '../config/compatibilite';
 import { T } from '../config/textes';
+import { etiquette, INTERLIGNE } from '../engine/etiquettes';
 import type { Local, Plan } from '../engine/types';
 import type { FacadeId } from '../schema/projet';
 import { fmt } from './ui';
 
+export const COULEURS_ACCES: Record<string, string> = {
+  reception: COULEURS_FLUX.matieres, expedition: COULEURS_FLUX.produitsFinis, entreePersonnel: COULEURS_FLUX.personnel,
+  sortieDechets: COULEURS_FLUX.dechets, maintenance: '#0f766e',
+};
+
 export const COULEURS_ZONES = {
   blanche: { fond: '#E3EEFA', trait: '#4F7FAF', motif: 'motif-blanche' },
   seche: { fond: '#FAEBC8', trait: '#B07A12', motif: 'motif-seche' },
+  interface: { fond: '#DDF1EC', trait: '#2F7D6D', motif: 'motif-interface' },
   grise: { fond: '#E4E4E7', trait: '#71717A', motif: 'motif-grise' },
 } as const;
-
-function couper(nom: string, largeur: number, fs: number): string[] {
-  const max = Math.max(5, Math.floor(largeur / (fs * 0.56)));
-  const out: string[] = [];
-  let cur = '';
-  for (const mot of nom.split(' ')) {
-    if ((cur + ' ' + mot).trim().length > max && cur) { out.push(cur); cur = mot; } else cur = (cur + ' ' + mot).trim();
-  }
-  if (cur) out.push(cur);
-  return out.slice(0, 4);
-}
 
 interface Props {
   plan: Plan;
@@ -31,19 +27,35 @@ interface Props {
   portes?: boolean;
   interactif?: boolean;
   titre?: string;
+  cotes?: boolean;
+  halo?: boolean;
+  /** Un seul flux en surbrillance, les autres estompés. */
+  focus?: FluxType | null;
+  /** Toujours annoter les entrées et sorties (plan coté sans flux). */
+  accesToujours?: boolean;
 }
 
-export default function Plan2D({ plan, selection, onSelect, flux, portes = true, interactif = true, titre }: Props) {
+export const FS_MIN = 0.3;
+
+export default function Plan2D({ plan, selection, onSelect, flux, portes = true, interactif = true, titre, cotes = false, halo = true, focus = null, accesToujours = false }: Props) {
   const { L, W } = plan;
   const M = 4.2;
   const Y = (y: number) => W - y;
-  const vbBase = { x: -M, y: -M, w: L + 2 * M, h: W + 2 * M };
+  const fsMax = Math.max(0.32, Math.min(0.5, Math.min(L, W) / 36));
+  const numero = new Map(plan.locaux.map((l, i) => [l.id, i + 1]));
+  const etiquettes = new Map(plan.locaux.map((l) => [l.id, etiquette(l,
+    `${fmt(l.alloue)} m²${l.impose ? ' *' : ''}`,
+    cotes ? `${fmt(l.w, 2)} × ${fmt(l.h, 2)} m` : null, fsMax, FS_MIN)]));
+  const numerotes = plan.locaux.filter((l) => etiquettes.get(l.id)!.mode === 'numero');
+
+  const bas = numerotes.length ? Math.ceil(numerotes.length / 3) * 0.55 + 0.8 : 0;
+  const vbBase = { x: -M, y: -M, w: L + 2 * M, h: W + 2 * M + bas };
   const [vb, setVb] = useState(vbBase);
   const svgRef = useRef<SVGSVGElement>(null);
   const pointeurs = useRef(new Map<number, { x: number; y: number }>());
   const deplace = useRef(false);
 
-  useEffect(() => { setVb({ x: -M, y: -M, w: L + 2 * M, h: W + 2 * M }); }, [L, W]);
+  useEffect(() => { setVb({ x: -M, y: -M, w: L + 2 * M, h: W + 2 * M + bas }); }, [L, W, bas]);
 
   // ---- zoom / déplacement ----
   const versPlan = (cx: number, cy: number) => {
@@ -96,38 +108,53 @@ export default function Plan2D({ plan, selection, onSelect, flux, portes = true,
 
   // ---- rendu ----
   const types = FLUX_TYPES.filter((t) => flux[t]);
-  const fs0 = Math.max(0.28, Math.min(0.45, Math.min(L, W) / 40));
 
   const rendreLocal = (l: Local) => {
     const z = COULEURS_ZONES[l.zone];
     const sel = selection === l.id;
     const ko = l.alloue < l.requis * 0.99;
-    const fs = Math.max(0.17, Math.min(fs0, l.h / 3.4, l.w / 5.5));
-    const lignes = couper(l.nom, Math.max(l.w, l.h) * 0.9 > l.w * 1.6 && l.h > l.w * 1.6 ? l.h * 0.9 : l.w * 0.9, fs);
-    const vertical = l.h > l.w * 1.6 && l.w < 2.2;
-    const cx = l.x + l.w / 2, cy = Y(l.y + l.h / 2);
-    const total = (lignes.length + 1) * fs * 1.15;
-    const pression = l.pression === 'surpression' ? 'P+' : l.pression === 'depression' ? 'P−' : l.pression === 'intermediaire' ? 'P±' : '';
     return (
-      <g key={l.id} data-local={l.id} className={interactif ? 'cursor-pointer' : ''} onClick={(e) => { e.stopPropagation(); if (!deplace.current) onSelect(l.id); }}>
+      <g key={l.id} data-local={l.id} className={interactif ? 'cursor-pointer' : ''} onClick={(ev) => { ev.stopPropagation(); if (!deplace.current) onSelect(l.id); }}>
         <rect x={l.x} y={Y(l.y + l.h)} width={l.w} height={l.h} fill={z.fond} />
         <rect x={l.x} y={Y(l.y + l.h)} width={l.w} height={l.h} fill={`url(#${z.motif})`}
           stroke={sel ? 'var(--accent)' : ko ? '#DC2626' : z.trait} strokeWidth={sel ? 0.2 : ko ? 0.12 : 0.06} strokeDasharray={ko && !sel ? '0.3 0.15' : undefined}>
-          <title>{`${l.nom} — ${fmt(l.alloue)} m² alloués / ${fmt(l.requis)} m² requis`}</title>
+          <title>{`${numero.get(l.id)}. ${l.nom} — ${fmt(l.alloue)} m² alloués / ${fmt(l.requis)} m² requis — ${fmt(l.w, 2)} × ${fmt(l.h, 2)} m`}</title>
         </rect>
-        <g transform={vertical ? `rotate(-90 ${cx} ${cy})` : undefined} pointerEvents="none">
-          <text x={cx} y={cy - total / 2 + fs} fontSize={fs} textAnchor="middle" fill="#1c1917">
-            {lignes.map((t, i) => <tspan key={i} x={cx} dy={i === 0 ? 0 : fs * 1.15} fontWeight={600}>{t}</tspan>)}
-            <tspan x={cx} dy={fs * 1.15} fill={ko ? '#DC2626' : '#57534e'} fontWeight={ko ? 700 : 400}>{fmt(l.alloue)} m²{l.impose ? ' *' : ''}</tspan>
-          </text>
-        </g>
-        {pression && l.h > 1 && l.w > 1 && (
-          <text x={l.x + l.w - 0.12} y={Y(l.y + l.h) + 0.38} fontSize={0.28} textAnchor="end" fontWeight={700}
-            fill={l.pression === 'depression' ? '#b45309' : '#1d4ed8'} pointerEvents="none">{pression}</text>
-        )}
       </g>
     );
   };
+
+  const rendreEtiquette = (l: Local) => {
+    const z = COULEURS_ZONES[l.zone];
+    const ko = l.alloue < l.requis * 0.99;
+    const e = etiquettes.get(l.id)!;
+    const cx = l.x + l.w / 2, cy = Y(l.y + l.h / 2);
+    const fsD = e.fs * 0.9;
+    const ht = e.lignes.length * e.fs * INTERLIGNE + e.details.length * fsD * INTERLIGNE;
+    let yb = cy - ht / 2 + e.fs * 0.85;
+    const pression = l.pression === 'surpression' ? 'P+' : l.pression === 'depression' ? 'P−' : l.pression === 'intermediaire' ? 'P±' : '';
+    const placeBadge = e.mode !== 'numero' && (l.h - ht) / 2 >= 0.38 && l.w >= 1.4;
+    return (
+        <g key={l.id} pointerEvents="none" data-etiquette={l.id}>
+          {e.mode === 'numero' ? (
+            <>
+              <circle cx={cx} cy={cy} r={e.fs * 0.85} fill="white" stroke={z.trait} strokeWidth={0.03} />
+              <text x={cx} y={cy + e.fs * 0.33} fontSize={e.fs * 0.85} textAnchor="middle" fontWeight={700} fill="#1c1917">{numero.get(l.id)}</text>
+            </>
+          ) : (
+            <>
+              {e.lignes.map((t, i) => { const y = yb; yb += e.fs * INTERLIGNE; return <text key={`n${i}`} x={cx} y={y} fontSize={e.fs} stroke={halo ? "white" : undefined} strokeWidth={halo ? e.fs * 0.22 : undefined} paintOrder={halo ? "stroke" : undefined} textAnchor="middle" fontWeight="bold" fill="#1c1917">{t}</text>; })}
+              {e.details.map((t, i) => { const y = yb - (e.fs - fsD) * 0.85; yb += fsD * INTERLIGNE; return <text key={`d${i}`} x={cx} y={y} fontSize={fsD} stroke={halo ? "white" : undefined} strokeWidth={halo ? e.fs * 0.22 : undefined} paintOrder={halo ? "stroke" : undefined} textAnchor="middle" fill={ko && i === 0 ? '#DC2626' : '#57534e'} fontWeight={ko && i === 0 ? 700 : 400}>{t}</text>; })}
+            </>
+          )}
+          {pression && placeBadge && (
+            <text x={l.x + l.w - 0.12} y={Y(l.y + l.h) + 0.32} fontSize={0.24} textAnchor="end" fontWeight={700} fill={l.pression === 'depression' ? '#b45309' : '#1d4ed8'}>{pression}</text>
+          )}
+        </g>
+    );
+  };
+
+
 
   // Façades : mitoyennes hachurées, accès annotés
   const facadeRect: Record<FacadeId, { x: number; y: number; w: number; h: number }> = {
@@ -135,25 +162,32 @@ export default function Plan2D({ plan, selection, onSelect, flux, portes = true,
     ouest: { x: -0.9, y: 0, w: 0.9, h: W }, est: { x: L, y: 0, w: 0.9, h: W },
   };
   const normale: Record<FacadeId, [number, number]> = { nord: [0, -1], sud: [0, 1], est: [1, 0], ouest: [-1, 0] };
-  const couleurAcces: Record<string, string> = {
-    reception: COULEURS_FLUX.matieres, expedition: COULEURS_FLUX.produitsFinis, entreePersonnel: COULEURS_FLUX.personnel,
-    sortieDechets: COULEURS_FLUX.dechets, maintenance: '#0f766e',
-  };
+  const couleurAcces = COULEURS_ACCES;
   const echelle = L > 40 ? 10 : 5;
+  // Flèche d'entrée / sortie visible seulement si son flux l'est (l'accès maintenance n'a pas de flux).
+  const FLUX_DE_L_ACCES: Record<string, FluxType[]> = { reception: ['matieres', 'articles'], expedition: ['produitsFinis'], entreePersonnel: ['personnel'], sortieDechets: ['dechets'], maintenance: [] };
+  const accesVisible = (u: string) => {
+    const fs = FLUX_DE_L_ACCES[u] ?? [];
+    if (!fs.length) return !focus;
+    return fs.some((t) => flux[t] && (!focus || focus === t));
+  };
 
   return (
     <div className="relative h-full w-full">
       <svg ref={svgRef} className="plan-svg h-full w-full touch-none select-none" viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} preserveAspectRatio="xMidYMid meet"
         onClick={() => { if (!deplace.current) onSelect(null); }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
-        role="img" aria-label={titre ?? 'Plan 2D coté'}>
+        role="img" aria-label={titre ?? 'Plan 2D coté'} fontFamily="Helvetica, Arial, sans-serif">
         <defs>
           <pattern id="motif-blanche" width="0.6" height="0.6" patternUnits="userSpaceOnUse"><circle cx="0.3" cy="0.3" r="0.05" fill="#4F7FAF" opacity="0.55" /></pattern>
           <pattern id="motif-seche" width="0.55" height="0.55" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="0.55" stroke="#B07A12" strokeWidth="0.05" opacity="0.6" /></pattern>
+          <pattern id="motif-interface" width="0.6" height="0.6" patternUnits="userSpaceOnUse"><line x1="0" y1="0.3" x2="0.6" y2="0.3" stroke="#2F7D6D" strokeWidth="0.04" opacity="0.6" /></pattern>
           <pattern id="motif-grise" width="1" height="1" patternUnits="userSpaceOnUse"><rect width="1" height="1" fill="none" /></pattern>
           <pattern id="motif-circulation" width="0.8" height="0.8" patternUnits="userSpaceOnUse"><rect width="0.8" height="0.8" fill="#FAFAF9" /><line x1="0" y1="0.4" x2="0.3" y2="0.4" stroke="#d6d3d1" strokeWidth="0.05" /></pattern>
           <pattern id="motif-mitoyen" width="0.35" height="0.35" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="0.35" stroke="#44403c" strokeWidth="0.07" /></pattern>
           <marker id="cote" viewBox="-1 -1 2 2" markerWidth="4" markerHeight="4" orient="auto"><line x1="0" y1="-1" x2="0" y2="1" stroke="#44403c" strokeWidth="0.4" /></marker>
-          <marker id="fleche-acces" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="3.5" markerHeight="3.5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke" /></marker>
+          {Object.entries(COULEURS_ACCES).map(([u, c]) => (
+            <marker key={u} id={`acces-${u}`} viewBox="0 0 10 10" refX="7" refY="5" markerWidth="3.5" markerHeight="3.5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill={c} /></marker>
+          ))}
           {FLUX_TYPES.map((t) => (
             <marker key={t} id={`fl-${t}`} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill={COULEURS_FLUX[t]} />
@@ -169,7 +203,7 @@ export default function Plan2D({ plan, selection, onSelect, flux, portes = true,
           return (
             <g key={f} pointerEvents="none">
               <rect {...r} fill="url(#motif-mitoyen)" />
-              <text x={cx} y={cy} fontSize={0.36} textAnchor="middle" dominantBaseline="middle" fill="#1c1917" fontWeight={700}
+              <text x={cx} y={cy + 0.13} fontSize={0.36} textAnchor="middle" fill="#1c1917" fontWeight={700}
                 transform={vert ? `rotate(-90 ${cx} ${cy})` : undefined} paintOrder="stroke" stroke="white" strokeWidth={0.12}>
                 {T.facades[f]} — {T.plan.mitoyenne}
               </text>
@@ -184,7 +218,7 @@ export default function Plan2D({ plan, selection, onSelect, flux, portes = true,
           return (
             <g key={c.id} pointerEvents="none">
               <rect x={c.x} y={Y(c.y + c.h)} width={c.w} height={c.h} fill="url(#motif-circulation)" stroke="#d6d3d1" strokeWidth={0.04} />
-              <text x={cx} y={cy} fontSize={Math.min(0.34, Math.min(c.w, c.h) * 0.3)} textAnchor="middle" dominantBaseline="middle" fill="#78716c"
+              <text x={cx} y={cy + 0.12} fontSize={Math.min(0.34, Math.min(c.w, c.h) * 0.3)} textAnchor="middle" fill="#78716c"
                 transform={vert ? `rotate(-90 ${cx} ${cy})` : undefined}>{c.nom} · {fmt(c.alloue)} m²</text>
             </g>
           );
@@ -209,10 +243,10 @@ export default function Plan2D({ plan, selection, onSelect, flux, portes = true,
 
         {/* flux */}
         <g pointerEvents="none">
-          {plan.trajets.filter((t) => flux[t.type]).map((t) => (
-            <polyline key={t.id} points={t.points.map((q) => `${q.x},${Y(q.y)}`).join(' ')} fill="none" stroke={COULEURS_FLUX[t.type]}
-              strokeWidth={0.09} strokeLinejoin="round" strokeDasharray={FLUX_SALES.includes(t.type) ? '0.35 0.2' : t.complet ? undefined : '0.1 0.15'}
-              opacity={0.9} markerEnd={`url(#fl-${t.type})`} />
+          {plan.trajets.filter((t) => flux[t.type]).sort((a, b) => Number(a.type === focus) - Number(b.type === focus)).map((t) => (
+            <polyline key={t.id} data-flux={t.type} points={t.points.map((q) => `${q.x},${Y(q.y)}`).join(' ')} fill="none" stroke={COULEURS_FLUX[t.type]}
+              strokeWidth={focus === t.type ? 0.16 : 0.09} strokeLinejoin="round" strokeDasharray={FLUX_SALES.includes(t.type) ? '0.35 0.2' : t.complet ? undefined : '0.1 0.15'}
+              opacity={focus && focus !== t.type ? 0.1 : 0.9} markerEnd={`url(#fl-${t.type})`} />
           ))}
           {types.length > 0 && plan.croisements.map((c, i) => (
             <g key={`x${i}`} transform={`translate(${c.x} ${Y(c.y)})`}>
@@ -223,8 +257,11 @@ export default function Plan2D({ plan, selection, onSelect, flux, portes = true,
           ))}
         </g>
 
+        {/* étiquettes des locaux, au-dessus des flux */}
+        {plan.locaux.map(rendreEtiquette)}
+
         {/* accès */}
-        {plan.acces.map((a, i) => {
+        {plan.acces.filter((a) => accesToujours || accesVisible(a.usage)).map((a, i) => {
           const [nx, ny] = normale[a.facade];
           const p = { x: a.x, y: Y(a.y) }, o = { x: p.x + nx * 1.5, y: p.y + ny * 1.5 };
           const entree = a.usage === 'reception' || a.usage === 'entreePersonnel' || a.usage === 'maintenance';
@@ -233,8 +270,8 @@ export default function Plan2D({ plan, selection, onSelect, flux, portes = true,
           const lx = o.x + nx * 0.45, ly = o.y + ny * 0.45;
           return (
             <g key={i} pointerEvents="none">
-              <line x1={d.x} y1={d.y} x2={f.x} y2={f.y} stroke={couleurAcces[a.usage]} strokeWidth={0.22} markerEnd="url(#fleche-acces)" />
-              <text x={lx} y={ly} fontSize={0.34} fill={couleurAcces[a.usage]} fontWeight={700} textAnchor="middle" dominantBaseline="middle"
+              <line x1={d.x} y1={d.y} x2={f.x} y2={f.y} stroke={couleurAcces[a.usage]} strokeWidth={0.22} markerEnd={`url(#acces-${a.usage})`} />
+              <text x={lx} y={vert ? ly : ly + 0.12} fontSize={0.34} fill={couleurAcces[a.usage]} fontWeight={700} textAnchor="middle"
                 transform={vert ? `rotate(-90 ${lx} ${ly})` : undefined}>{a.libelle}</text>
             </g>
           );
@@ -264,6 +301,16 @@ export default function Plan2D({ plan, selection, onSelect, flux, portes = true,
             {fmt(plan.surface)} m² · hauteur {fmt(plan.projet.batiment.hauteur)} m · faux plafond {fmt(plan.projet.batiment.fauxPlafond)} m · plan {plan.mode === 'U' ? 'en U' : 'linéaire'} · * surface imposée
           </text>
         </g>
+
+        {/* légende des locaux numérotés */}
+        {numerotes.length > 0 && (
+          <g transform={`translate(0 ${W + 4.6})`} pointerEvents="none" data-legende="">
+            {numerotes.map((l, i) => {
+              const col = i % 3, row = Math.floor(i / 3);
+              return <text key={l.id} x={col * (L / 3)} y={row * 0.55} fontSize={0.34} fill="#1c1917"><tspan fontWeight={700}>{numero.get(l.id)}.</tspan> {l.nom} ({fmt(l.alloue)} m²)</text>;
+            })}
+          </g>
+        )}
       </svg>
       {interactif && (
         <div className="no-print absolute bottom-2 right-2 flex flex-col gap-1">

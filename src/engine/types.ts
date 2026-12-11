@@ -3,7 +3,7 @@ import type { Compat, FluxType } from '../config/compatibilite';
 import type { Origine } from '../config/origines';
 import type { FacadeId, Machine, Particularite, Projet, Usage } from '../schema/projet';
 
-export type Zone = 'blanche' | 'seche' | 'grise';
+export type Zone = 'blanche' | 'seche' | 'grise' | 'interface';
 export type Bande = 'amont' | 'interface' | 'production' | 'aval';
 export const BANDES: Bande[] = ['amont', 'interface', 'production', 'aval'];
 
@@ -119,9 +119,10 @@ export interface Plan {
   depassement: boolean;
   alertes: Alerte[];
   supprimes: { id: string; nom: string; type: LocalType; justification: string }[];
+  faisabilite: import('./faisabilite').Faisabilite;
 }
 
-export type Statut = 'conforme' | 'aCorriger' | 'nonApplicable';
+export type Statut = 'conforme' | 'aCorriger' | 'aVerifier' | 'nonApplicable';
 
 export interface PointControle {
   num: number;

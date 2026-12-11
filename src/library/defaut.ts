@@ -2,7 +2,7 @@
 // Fichier de données : modifiable dans l'interface, exportable en JSON.
 import { SCHEMA_VERSION, type Bibliotheque, type Machine, type RoleLocal } from '../schema/projet';
 
-const m = (id: string, nom: string, surface: number, hauteur: number, local: RoleLocal): Machine => ({ id, nom, surface, hauteur, local });
+const m = (id: string, nom: string, surface: number, hauteur: number, local: RoleLocal): Machine => ({ id, nom, surface, quantite: 1, hauteur, local });
 
 export const BIBLIOTHEQUE_DEFAUT: Bibliotheque = {
   schemaVersion: SCHEMA_VERSION,

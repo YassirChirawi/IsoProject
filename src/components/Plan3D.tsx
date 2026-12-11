@@ -8,9 +8,10 @@ import { COULEURS_FLUX, FLUX_SALES, FLUX_TYPES, type FluxType } from '../config/
 import { T } from '../config/textes';
 import type { Local, Plan } from '../engine/types';
 import { COULEURS_ZONES } from './Plan2D';
+import { nomCourt } from '../engine/etiquettes';
 import { fmt } from './ui';
 
-interface Props { plan: Plan; selection: string | null; onSelect: (id: string | null) => void; flux: Record<FluxType, boolean> }
+interface Props { plan: Plan; selection: string | null; onSelect: (id: string | null) => void; flux: Record<FluxType, boolean>; notifier?: (m: string, t?: 'info' | 'erreur') => void }
 
 interface Moteur {
   renderer: THREE.WebGLRenderer;
@@ -20,6 +21,7 @@ interface Moteur {
   controls: OrbitControls;
   contenu: THREE.Group;
   sols: THREE.Mesh[];
+  decluttering: boolean;
   stop: () => void;
 }
 
@@ -34,7 +36,8 @@ function vider(g: THREE.Object3D) {
   g.clear();
 }
 
-export default function Plan3D({ plan, selection, onSelect, flux }: Props) {
+export default function Plan3D({ plan, selection, onSelect, flux, notifier }: Props) {
+  const accent = /^#[0-9a-f]{6}$/i.test(plan.projet.fiche.cabinet.couleur) ? plan.projet.fiche.cabinet.couleur : '#C1272D';
   const hote = useRef<HTMLDivElement>(null);
   const moteur = useRef<Moteur | null>(null);
   const [hCloisons, setHCloisons] = useState(plan.projet.batiment.fauxPlafond || 3);
@@ -81,11 +84,27 @@ export default function Plan3D({ plan, selection, onSelect, flux }: Props) {
     taille();
 
     let anim = 0;
+    // Étiquettes : aucune superposition. Les plus prioritaires (sélection, grands locaux) restent visibles.
+    const desencombrer = () => {
+      const els = [...labels.domElement.querySelectorAll<HTMLElement>('.label3d')];
+      els.forEach((e) => (e.style.visibility = ''));
+      const boites = els.map((e) => ({ e, r: e.getBoundingClientRect(), p: Number(e.dataset.priorite ?? 0) })).sort((a, b) => b.p - a.p);
+      const cadre = labels.domElement.getBoundingClientRect();
+      const places: DOMRect[] = [];
+      for (const { e, r } of boites) {
+        if (e.style.display === 'none' || !r.width) continue;
+        const dehors = r.left < cadre.left || r.right > cadre.right || r.top < cadre.top || r.bottom > cadre.bottom;
+        if (dehors || places.some((q) => r.left < q.right && r.right > q.left && r.top < q.bottom && r.bottom > q.top)) e.style.visibility = 'hidden';
+        else places.push(r);
+      }
+    };
+    controls.addEventListener('change', () => { if (moteur.current) moteur.current.decluttering = true; });
     const boucle = () => {
       anim = requestAnimationFrame(boucle);
       controls.update();
       renderer.render(scene, camera);
       labels.render(scene, camera);
+      if (moteur.current?.decluttering) { moteur.current.decluttering = false; desencombrer(); }
     };
     boucle();
 
@@ -106,7 +125,7 @@ export default function Plan3D({ plan, selection, onSelect, flux }: Props) {
     renderer.domElement.addEventListener('pointerup', up);
 
     moteur.current = {
-      renderer, labels, scene, camera, controls, contenu, sols: [],
+      renderer, labels, scene, camera, controls, contenu, sols: [], decluttering: true,
       stop: () => {
         cancelAnimationFrame(anim);
         ro.disconnect();
@@ -170,12 +189,19 @@ export default function Plan3D({ plan, selection, onSelect, flux }: Props) {
       const sel = l.id === selection;
       const ko = l.alloue < l.requis * 0.99;
       const sol = new THREE.Mesh(new THREE.BoxGeometry(l.w - 0.06, 0.06, l.h - 0.06),
-        new THREE.MeshStandardMaterial({ color: sel ? 0xfde68a : zc.fond, emissive: sel ? 0x7c2d12 : 0x000000, emissiveIntensity: sel ? 0.15 : 0 }));
+        new THREE.MeshStandardMaterial({ color: sel ? accent : zc.fond, emissive: 0x000000 }));
       sol.position.set(X(l.x + l.w / 2), 0.03, Z(l.y + l.h / 2));
       sol.userData.id = l.id;
       g.add(sol);
       m.sols.push(sol);
-      const matMur = new THREE.MeshStandardMaterial({ color: sel ? 0xc1272d : ko ? 0xdc2626 : zc.trait, transparent: true, opacity: sel ? 0.9 : 0.5 });
+      const matMur = new THREE.MeshStandardMaterial({ color: ko ? 0xdc2626 : zc.trait, transparent: true, opacity: 0.5 });
+      if (sel) {
+        // contour de sélection à la hauteur des cloisons (aucun changement de hauteur)
+        const pts = [[l.x, l.y], [l.x + l.w, l.y], [l.x + l.w, l.y + l.h], [l.x, l.y + l.h], [l.x, l.y]].map(([x, y]) => new THREE.Vector3(X(x), hCloisons + 0.01, Z(y)));
+        g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: accent })));
+        const bas = pts.map((v) => new THREE.Vector3(v.x, 0.08, v.z));
+        g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(bas), new THREE.LineBasicMaterial({ color: accent })));
+      }
       mur(l.x, l.y, l.x + l.w, l.y, hCloisons, matMur);
       mur(l.x, l.y + l.h, l.x + l.w, l.y + l.h, hCloisons, matMur);
       mur(l.x, l.y, l.x, l.y + l.h, hCloisons, matMur);
@@ -183,16 +209,20 @@ export default function Plan3D({ plan, selection, onSelect, flux }: Props) {
       if (etiquettes) {
         const div = document.createElement('div');
         div.className = `label3d${sel ? ' sel' : ''}`;
-        div.innerHTML = `${l.nom}<br/><span style="color:${ko ? '#dc2626' : '#78716c'}">${fmt(l.alloue)} m²</span>`;
+        const nom = Math.min(l.w, l.h) < 3 || l.alloue < 12 ? nomCourt(l) : l.nom;
+        div.title = `${l.nom} — ${fmt(l.alloue)} m² — ${fmt(l.w, 2)} × ${fmt(l.h, 2)} m`;
+        div.innerHTML = `${nom}<br/><span style="color:${ko ? '#dc2626' : '#78716c'}">${fmt(l.alloue)} m²</span>`;
+        div.dataset.priorite = String(sel ? 1e6 : l.alloue);
         const lab = new CSS2DObject(div);
         lab.position.set(X(l.x + l.w / 2), hCloisons + 0.3, Z(l.y + l.h / 2));
         g.add(lab);
       }
       // machines : volumes simples rangés en grille dans le local
-      if (machines && l.machines.length) {
-        const n = l.machines.length, cols = Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols);
+      const unites = l.machines.flatMap((mc) => Array.from({ length: Math.max(1, mc.quantite ?? 1) }, () => mc));
+      if (machines && unites.length) {
+        const n = unites.length, cols = Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols);
         const cw = l.w / cols, ch = l.h / rows;
-        l.machines.forEach((mc, i) => {
+        unites.forEach((mc, i) => {
           const c = i % cols, r = Math.floor(i / cols);
           const cote = Math.min(Math.sqrt(Math.max(0.1, mc.surface)), cw * 0.8, ch * 0.8);
           const hm = Math.max(0.2, mc.hauteur || 1);
@@ -254,16 +284,24 @@ export default function Plan3D({ plan, selection, onSelect, flux }: Props) {
     const labN = new CSS2DObject(divN);
     labN.position.set(L / 2 + 2.5, 1.2, -W / 2 - 1.5);
     g.add(labN);
-  }, [plan, selection, flux, hCloisons, machines, etiquettes]);
+    m.decluttering = true;
+  }, [plan, selection, flux, hCloisons, machines, etiquettes, accent]);
 
   const capture = () => {
     const m = moteur.current;
-    if (!m) return;
-    m.renderer.render(m.scene, m.camera);
-    const a = document.createElement('a');
-    a.href = m.renderer.domElement.toDataURL('image/png');
-    a.download = `${plan.projet.nom.replace(/[^\p{L}\p{N}]+/gu, '-').toLowerCase()}-3d.png`;
-    a.click();
+    if (!m) { notifier?.('La vue 3D n’est pas prête : réessayez dans un instant.', 'erreur'); return; }
+    try {
+      m.renderer.render(m.scene, m.camera);
+      const url = m.renderer.domElement.toDataURL('image/png');
+      if (!url.startsWith('data:image/png') || url.length < 2000) throw new Error('image vide');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${plan.projet.nom.replace(/[^\p{L}\p{N}]+/gu, '-').toLowerCase()}-3d.png`;
+      a.click();
+      notifier?.(`Capture 3D téléchargée : ${a.download} (${m.renderer.domElement.width} × ${m.renderer.domElement.height} px).`);
+    } catch (e) {
+      notifier?.(`Échec de la capture PNG : ${(e as Error).message}.`, 'erreur');
+    }
   };
 
   return (

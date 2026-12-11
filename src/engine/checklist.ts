@@ -9,6 +9,29 @@ import type { Bande, Local, LocalType, Plan, PointControle, Statut } from './typ
 const fr = (v: number, d = 1) => v.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
 const RANG: Record<Bande, number> = { amont: 0, interface: 1, production: 2, aval: 3 };
 
+/** Hypothèses critiques : tant qu'elles sont ouvertes, les points qui en dépendent sont « À vérifier ». */
+export const HYPOTHESES_CRITIQUES: Record<string, string> = {
+  'batiment.dimensions': 'dimensions du bâtiment',
+  'batiment.facades': 'usages des façades',
+  'batiment.fauxPlafond': 'hauteur du faux plafond',
+  personnel: 'effectif et répartition du personnel',
+  'lignes.machines': 'machines et encombrements',
+  stockage: 'capacités de stockage',
+};
+const GEO = ['batiment.dimensions'];
+export const DEPENDANCES: Record<number, string[]> = {
+  2: ['batiment.dimensions', 'personnel', 'lignes.machines', 'stockage'],
+  3: [...GEO, 'batiment.facades'],
+  4: ['personnel', ...GEO],
+  10: ['lignes.machines'],
+  12: [...GEO, 'batiment.facades'],
+  15: ['batiment.fauxPlafond'],
+  16: ['lignes.machines', ...GEO],
+  17: GEO, 18: GEO, 19: GEO, 20: GEO, 21: GEO, 22: GEO, 23: GEO,
+  24: ['batiment.facades'], 25: ['batiment.facades'], 26: ['batiment.facades'], 27: ['batiment.facades'],
+  28: [...GEO, 'lignes.machines', 'stockage'],
+};
+
 export function checklist(plan: Plan): PointControle[] {
   const { locaux, portes, trajets, projet: p } = plan;
   const de = (t: LocalType) => locaux.filter((l) => l.type === t);
@@ -151,7 +174,7 @@ export function checklist(plan: Plan): PointControle[] {
     const avecM = locaux.filter((l) => l.machines.length);
     if (!avecM.length) return na('Aucune machine déclarée.');
     const k = p.hypotheses.ratioDegagement;
-    const sous = avecM.filter((l) => l.alloue < k * l.machines.reduce((s, m) => s + m.surface, 0));
+    const sous = avecM.filter((l) => l.alloue < k * l.machines.reduce((s, m) => s + m.surface * (m.quantite ?? 1), 0));
     return sous.length ? ko(`Surface < ${fr(k)} × emprise des machines`, sous.map((l) => l.nom)) : ok(`Chaque local dispose d’au moins ${fr(k)} fois l’emprise de ses machines.`);
   });
 
@@ -254,7 +277,57 @@ export function checklist(plan: Plan): PointControle[] {
       ? ok(`${dg.nom} en façade, ventilation dédiée.`) : ko('Stockage dangereux sans façade accessible pour la ventilation');
   }, ['dangereux']);
 
+  point(28, 'Proportions des locaux : largeur visée ≥ ' + fr(p.hypotheses.largeurMinLocal) + ' m et élancement ≤ ' + fr(p.hypotheses.ratioMax, 0) + ' (moyen pour § 4.3 et § 5.3.3)', INGENIERIE, () => {
+    const av = locaux.filter((l) => l.avertissements.length);
+    if (!av.length) return ok('Tous les locaux respectent la largeur minimale et l’élancement visés.');
+    const graves = av.filter((l) => Math.min(l.w, l.h) < 1.8 && l.type !== 'sasPersonnel' && l.type !== 'sasMatieres');
+    const causes = av.map((l) => `${l.nom} (${fr(Math.min(l.w, l.h), 2)} × ${fr(Math.max(l.w, l.h), 2)} m) : ${l.avertissements.join(' ; ')}`);
+    return graves.length
+      ? ko(`${av.length} local(aux) hors proportions, dont ${graves.length} de moins de 1,80 m de large`, causes)
+      : { statut: 'aVerifier' as const, detail: `${av.length} local(aux) un peu étroits ou allongés : implantation à vérifier.`, causes };
+  });
+
+  // Hypothèses critiques non confirmées : un point qui en dépend ne peut pas être déclaré conforme.
+  const ouvertes = (cles: string[]) => cles.filter((k) => Object.entries(p.statuts).some(([c, s]) => s === 'hypothese' && (c === k || c.startsWith(`${k}.`))));
+  for (const pc of out) {
+    if (pc.statut !== 'conforme') continue;
+    const h = ouvertes(DEPENDANCES[pc.num] ?? []);
+    if (h.length) {
+      pc.statut = 'aVerifier';
+      pc.causes = [`Sous réserve de confirmer : ${h.map((k) => HYPOTHESES_CRITIQUES[k]).join(', ')}.`, ...pc.causes];
+    }
+  }
+
+  // Plan impossible : aucun point qui dépend de la géométrie ne peut être déclaré conforme.
+  if (!plan.faisabilite.possible) {
+    const GEOMETRIE = [3, 4, 6, 12, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28];
+    const motif = 'Plan non valide : contraintes dures non satisfaites (voir l’état d’impossibilité).';
+    for (const pc of out) {
+      if (pc.num === 2) {
+        pc.statut = 'aCorriger';
+        pc.causes = [...plan.faisabilite.contraintes.map((c) => `${c.libelle} — ${c.detail}`), ...pc.causes.filter((c) => !c.startsWith('Déficit'))];
+      } else if (GEOMETRIE.includes(pc.num) && pc.statut !== 'nonApplicable') {
+        pc.statut = 'aVerifier';
+        pc.detail = motif;
+        pc.causes = pc.causes.filter((c) => c.startsWith('Local « ') || c.startsWith('Sous réserve'));
+      }
+    }
+  }
   return out;
 }
 
 export const estIso = (pc: PointControle) => pc.origine.type === 'iso';
+
+/** État global honnête : tient compte des points à corriger, à vérifier et des hypothèses ouvertes. */
+export function resumeConformite(points: PointControle[], projet: { statuts: Record<string, string> }) {
+  const n = (s: PointControle['statut']) => points.filter((p) => p.statut === s).length;
+  const h = Object.values(projet.statuts).filter((s) => s === 'hypothese').length;
+  const [c, k, v, na] = [n('conforme'), n('aCorriger'), n('aVerifier'), n('nonApplicable')];
+  const etat: 'conforme' | 'reserve' | 'aCorriger' = k > 0 ? 'aCorriger' : v > 0 || h > 0 ? 'reserve' : 'conforme';
+  const libelle = k > 0
+    ? `${k} point${k > 1 ? 's' : ''} à corriger${v ? `, ${v} à vérifier` : ''}${h ? ` — ${h} hypothèse${h > 1 ? 's' : ''} à confirmer` : ''}`
+    : v > 0 || h > 0
+      ? `Conforme sous réserve de ${h} hypothèse${h > 1 ? 's' : ''} à confirmer (${v} point${v > 1 ? 's' : ''} à vérifier)`
+      : 'Conforme';
+  return { etat, libelle, conformes: c, aCorriger: k, aVerifier: v, nonApplicables: na, hypotheses: h };
+}
