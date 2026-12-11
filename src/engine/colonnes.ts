@@ -51,7 +51,14 @@ export function profondeurs(b: Bloc, w: number, f: Formes): { req: number; comf:
     }
     const a = aire(cells);
     const req = a / w;
-    const comf = Math.max(req, ...cells.map((c) => minProf(c, (c.requis / a) * w, f)));
+    let comf = Math.max(req, ...cells.map((c) => minProf(c, (c.requis / a) * w, f)));
+    // cellules trop étroites : profondeur qui permet de leur donner la largeur minimale
+    const petites = cells.filter((c) => (c.requis / a) * w < f.largeurMin);
+    if (petites.length && petites.length < cells.length) {
+      const reste = w - petites.length * Math.min(f.largeurMin, w / cells.length);
+      const aGrandes = cells.filter((c) => !petites.includes(c)).reduce((t, c) => t + c.requis, 0);
+      if (reste > 0) comf = Math.max(comf, aGrandes / reste);
+    }
     return { req, comf };
   }
   const aO = aire(b.ouest), aE = aire(b.est);
@@ -76,12 +83,25 @@ export function placerBloc(b: Bloc, w: number, y0: number, h: number, f: Formes)
   }
   if (b.kind === 'rang') {
     const a = aire(b.cells);
+    // largeurs proportionnelles, puis élargissement des petites cellules tant que
+    // les grandes gardent leur surface requise à cette profondeur
+    const prop = b.cells.map((c) => (Math.max(0.01, c.requis) / a) * w);
+    const cible = Math.min(f.largeurMin, w / b.cells.length);
+    const petites = prop.map((x) => x < cible);
+    const manque = prop.reduce((t, x, i) => t + (petites[i] ? cible - x : 0), 0);
+    const aGrandes = b.cells.reduce((t, c, i) => t + (petites[i] ? 0 : c.requis), 0);
+    const largeurGrandesMin = h > 0 ? aGrandes / h : Infinity;
+    const largeurGrandes = prop.reduce((t, x, i) => t + (petites[i] ? 0 : x), 0);
+    const marge = Math.max(0, largeurGrandes - largeurGrandesMin);
+    const k = manque > 0 ? Math.min(1, marge / manque) : 0;
+    const largeurs = prop.map((x, i) => (petites[i] ? x + k * (cible - x) : x));
+    const dGrandes = largeurs.reduce((t, x, i) => t + (petites[i] ? x - prop[i] : 0), 0);
+    const largeurs2 = largeurs.map((x, i) => (petites[i] || largeurGrandes <= 0 ? x : x - (dGrandes * prop[i]) / largeurGrandes));
     let x = 0;
-    for (const c of b.cells) {
-      const wc = (Math.max(0.01, c.requis) / a) * w;
-      out.push({ def: c, rect: { x, y: y0, w: wc, h } });
-      x += wc;
-    }
+    b.cells.forEach((c, i) => {
+      out.push({ def: c, rect: { x, y: y0, w: largeurs2[i], h } });
+      x += largeurs2[i];
+    });
     return out;
   }
   const aO = aire(b.ouest), aE = aire(b.est);

@@ -99,15 +99,36 @@ function blocs(defs: LocalDef[], zonesActives: ('blanche' | 'seche')[]) {
   };
 
   // Production : un groupe de blocs par zone, laverie entre les zones
+  // Bloc d'une zone : pile ouest = fabrications (accès sas / pesée), pile est =
+  // conditionnement primaire en tête (contigu à toutes les fabrications), puis
+  // cure, vrac et local poudres (au bout, loin de la zone Blanche), contre la
+  // circulation aval (sortie des produits).
   const zoneBlocs = (z: 'blanche' | 'seche', premier: boolean): Bloc[] => {
     const ds = defs.filter((d) => d.zone === z && (d.bande === 'production'));
     const fabs = ds.filter((d) => d.type === 'fabrication' || (d.type === 'ajoute'));
-    const vrac = ds.filter((d) => d.type === 'stockageVrac');
-    const est = ds.filter((d) => d.type === 'condPrimaire' || d.type === 'cure');
-    const pleins = ds.filter((d) => d.type === 'poudres');
-    const fendu: Bloc = { kind: 'fendu', ouest: premier ? [...vrac, ...fabs] : [...fabs, ...vrac], est };
-    const rangs = pleins.map((d): Bloc => ({ kind: 'rang', cells: [d] }));
-    return premier ? [...rangs, fendu] : [fendu, ...rangs];
+    const ordreEst: LocalDef['type'][] = ['condPrimaire', 'cure', 'stockageVrac', 'poudres'];
+    const est = ds.filter((d) => ordreEst.includes(d.type)).sort((a, b) => ordreEst.indexOf(a.type) - ordreEst.indexOf(b.type));
+    if (!fabs.length) return est.map((d): Bloc => ({ kind: 'rang', cells: [d] }));
+    if (!est.length) return fabs.map((d): Bloc => ({ kind: 'rang', cells: [d] }));
+    void premier;
+    // Position du conditionnement primaire dans la pile est qui maximise son
+    // contact avec chaque fabrication (hauteurs proportionnelles aux surfaces).
+    const cp = est.find((d) => d.type === 'condPrimaire');
+    if (cp) {
+      const autres = est.filter((d) => d !== cp);
+      const aW = fabs.reduce((t, d) => t + d.requis, 0), aE = est.reduce((t, d) => t + d.requis, 0);
+      const bornesW: [number, number][] = [];
+      let y = 0;
+      for (const d of fabs) { bornesW.push([y, y + d.requis / aW]); y += d.requis / aW; }
+      let meilleur = 0, score = -Infinity;
+      for (let i = 0; i <= autres.length; i++) {
+        const y0 = autres.slice(0, i).reduce((t, d) => t + d.requis / aE, 0), y1 = y0 + cp.requis / aE;
+        const s2 = Math.min(...bornesW.map(([a, b]) => Math.min(b, y1) - Math.max(a, y0)));
+        if (s2 > score + 1e-9) { score = s2; meilleur = i; }
+      }
+      est.splice(0, est.length, ...autres.slice(0, meilleur), cp, ...autres.slice(meilleur));
+    }
+    return [{ kind: 'fendu', ouest: fabs, est }];
   };
   const laverie = get('laverie');
   const prod: { zone: 'blanche' | 'seche' | 'laverie'; blocs: Bloc[] }[] = [];
@@ -228,8 +249,6 @@ export function agencer(p: Projet, defs: LocalDef[], zonesActives: ('blanche' | 
     const kC = Math.max(1, besoin / ((wCM + wCP + wCA) * V));
     wCM *= kC; wCP *= kC; wCA *= kC;
     const Uu = Math.max(1, U - wCM - wCP - wCA);
-    const aT = aW + aI + aP + aD || 1;
-    const [wW, wI, wP, wD] = [aW, aI, aP, aD].map((a) => (a / aT) * Uu);
 
     // Extrémités latérales : A = v0, B = v1
     const A = facadeLocale('v0', rep), Bf = facadeLocale('v1', rep);
@@ -238,12 +257,44 @@ export function agencer(p: Projet, defs: LocalDef[], zonesActives: ('blanche' | 
     const maintEnd = bout('maintenance');
     const wasteEnd = bout('sortieDechets');
 
+    // Local déchets au bout de la circulation aval, sur la façade de sortie des
+    // déchets : forme compacte, accès direct depuis la circulation aval.
+    const dechets = b.get('dechets');
+    const largeurs = (enCouloir: boolean) => {
+      const aDeff = enCouloir ? aD - dechets!.requis : aD;
+      const aT = aW + aI + aP + aDeff || 1;
+      let [wW, wI, wP, wD] = [aW, aI, aP, aDeff].map((a) => (a / aT) * Uu);
+      // colonne sas + pesée : largeur minimale praticable
+      const wImin = Math.min(1.9, Uu * 0.12);
+      if (wI < wImin && aI > 0) {
+        const k = (Uu - wImin) / (Uu - wI);
+        [wW, wP, wD] = [wW * k, wP * k, wD * k];
+        wI = wImin;
+      }
+      return { wW, wI, wP, wD };
+    };
+    const hd = dechets ? Math.max(f.largeurMin, dechets.requis / wCA) : 0;
+    const colonneD = (enCouloir: boolean) => {
+      let c: Bloc[] = enCouloir ? [b.aval.tete, ...b.aval.milieu] : [b.aval.tete, ...b.aval.milieu, b.aval.queue];
+      const fin = enCouloir ? wasteEnd : wasteEnd === null && persEnd === 'B' ? 'A' : 'B';
+      if (fin === 'A') c = c.reverse();
+      return c;
+    };
+    // Le local déchets ne va au bout de la circulation aval que si le rang aval
+    // qui lui fait face garde au moins 1 m de contact avec cette circulation.
+    let dechetsEnCouloir = !!dechets && wasteEnd !== null && V > hd + 2;
+    if (dechetsEnCouloir) {
+      const cells = placerColonne(colonneD(true), largeurs(true).wD, V, f);
+      const bout = cells.filter((c) => (wasteEnd === 'A' ? c.rect.y < 1e-6 : c.rect.y + c.rect.h > V - 1e-6));
+      if (bout.some((c) => c.rect.h < hd + 1)) dechetsEnCouloir = false;
+    }
+    const { wW, wI, wP, wD } = largeurs(dechetsEnCouloir);
+
     // Le local technique doit toucher la façade de maintenance ; les vestiaires
     // sont desservis par la circulation du personnel (qui touche les deux bouts).
     let colW: Bloc[] = [b.amont.vest, b.amont.quai, ...b.amont.autres, b.amont.lt];
     if (maintEnd === 'A' || (maintEnd === null && persEnd === 'B')) colW = colW.reverse();
-    let colD: Bloc[] = [b.aval.tete, ...b.aval.milieu, b.aval.queue];
-    if (wasteEnd === 'A' || (wasteEnd === null && persEnd === 'B')) colD = colD.reverse();
+    const colD = colonneD(dechetsEnCouloir);
 
     let u = 0;
     for (const c of placerColonne(colW, wW, V, f)) cellsLocales.push({ c, r: { x: u + c.rect.x, y: c.rect.y, w: c.rect.w, h: c.rect.h } });
@@ -254,7 +305,13 @@ export function agencer(p: Projet, defs: LocalDef[], zonesActives: ('blanche' | 
     u += wCP;
     placerCoeur(u, 0, wI, wP, V);
     u += wI + wP;
-    couloirsLocaux.push({ id: 'couloirAval', nom: 'Circulation aval', kind: 'ca', r: { x: u, y: 0, w: wCA, h: V } });
+    if (dechetsEnCouloir) {
+      const yd = wasteEnd === 'A' ? 0 : V - hd;
+      cellsLocales.push({ c: { def: dechets!, rect: { x: 0, y: 0, w: wCA, h: hd } }, r: { x: u, y: yd, w: wCA, h: hd } });
+      couloirsLocaux.push({ id: 'couloirAval', nom: 'Circulation aval', kind: 'ca', r: { x: u, y: wasteEnd === 'A' ? hd : 0, w: wCA, h: V - hd } });
+    } else {
+      couloirsLocaux.push({ id: 'couloirAval', nom: 'Circulation aval', kind: 'ca', r: { x: u, y: 0, w: wCA, h: V } });
+    }
     u += wCA;
     // colonne aval en miroir : côté éloigné = façade d'expédition
     for (const c of placerColonne(colD, wD, V, f)) cellsLocales.push({ c, r: { x: u + wD - c.rect.x - c.rect.w, y: c.rect.y, w: c.rect.w, h: c.rect.h } });
