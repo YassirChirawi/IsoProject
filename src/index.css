@@ -1,0 +1,82 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+html,
+body {
+  background: #f6f5f3;
+  color: #1c1917;
+}
+
+.plan-svg text {
+  font-family: 'Segoe UI', system-ui, Arial, sans-serif;
+}
+
+.local-rect {
+  cursor: pointer;
+  transition: filter 0.15s;
+}
+.local-rect:hover {
+  filter: brightness(0.95);
+}
+
+/* Étiquettes CSS2D de la vue 3D */
+.label3d {
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid #d6d3d1;
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 11px;
+  line-height: 1.2;
+  color: #292524;
+  white-space: nowrap;
+  text-align: center;
+}
+.label3d.sel {
+  border-color: #c1272d;
+  color: #c1272d;
+  font-weight: 600;
+}
+
+/* ---------- Impression ---------- */
+.print-only {
+  display: none;
+}
+
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+@page a3 {
+  size: A3 landscape;
+  margin: 8mm;
+}
+
+@media print {
+  html,
+  body {
+    background: white;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block;
+  }
+  .print-page {
+    break-after: page;
+  }
+  .print-a3 {
+    page: a3;
+  }
+  .print-avoid {
+    break-inside: avoid;
+  }
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
